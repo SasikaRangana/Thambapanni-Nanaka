@@ -112,8 +112,8 @@ export default function AdminLoginGate({ children }: AdminLoginGateProps) {
 
     const inputHash = (await sha256(password.trim())).toLowerCase().trim();
     const envHash = (process.env.NEXT_PUBLIC_ADMIN_PASSWORD_HASH || "").trim().toLowerCase();
-    // Default fallback hash (thambapanni2026) if env variable is not loaded/configured
-    const defaultFallbackHash = "eeae177fd02fb88659d03b55f5a4d94ffe139cf5c7eb57e3265295e9bc889df8";
+    // Default fallback hash if env variable is not loaded/configured
+    const defaultFallbackHash = "0c28ff68628cffbab1b30de682f813578ae3f0b55f95c1c2155fdc4d8543182f";
     const expectedHash = envHash || defaultFallbackHash;
 
     if (inputHash === expectedHash) {
