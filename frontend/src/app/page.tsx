@@ -149,8 +149,59 @@ export default function StorefrontPage() {
     }
   };
 
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://thambapanni-nanaka.netlify.app/#website",
+        "url": "https://thambapanni-nanaka.netlify.app",
+        "name": "Thambapanni Nanaka | තම්බපණ්ණි නාණක",
+        "description": "Sri Lanka's premier numismatic archive — authentic Ceylon coins, colonial banknotes and historical currency.",
+        "inLanguage": ["en-LK", "si-LK"],
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": "https://thambapanni-nanaka.netlify.app/#collection?search={search_term_string}",
+          "query-input": "required name=search_term_string",
+        },
+      },
+      {
+        "@type": "Store",
+        "@id": "https://thambapanni-nanaka.netlify.app/#business",
+        "name": "Thambapanni Nanaka",
+        "alternateName": "තම්බපණ්ණි නාණක",
+        "url": "https://thambapanni-nanaka.netlify.app",
+        "logo": "https://thambapanni-nanaka.netlify.app/images/logo.jpg",
+        "image": "https://thambapanni-nanaka.netlify.app/images/logo.jpg",
+        "description": "Sri Lanka's curated numismatic archive specialising in ancient Ceylon coins, colonial banknotes and rare historical currency. Bank-verified authenticity, LKR pricing.",
+        "areaServed": "LK",
+        "currenciesAccepted": "LKR",
+        "priceRange": "Rs. 5,000 — Rs. 500,000+",
+        "telephone": "+94710679068",
+        "sameAs": [
+          "https://www.facebook.com/profile.php?id=100088442347719",
+          "https://www.instagram.com/thambapanninanaka",
+          "https://www.tiktok.com/@user32931487605716",
+        ],
+        "contactPoint": {
+          "@type": "ContactPoint",
+          "telephone": "+94710679068",
+          "contactType": "customer service",
+          "contactOption": "TollFree",
+          "areaServed": "LK",
+          "availableLanguage": ["English", "Sinhala"],
+        },
+      },
+    ],
+  };
+
   return (
     <div className="min-h-screen bg-[#0c0a08] flex flex-col selection:bg-[#d4af37]/30 selection:text-[#f3e5ab] relative">
+      {/* JSON-LD Structured Data for Google Rich Results */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       {/* Gilded Top Scroll Progress Indicator */}
       <ScrollProgressBar />
 

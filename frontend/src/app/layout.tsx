@@ -22,13 +22,87 @@ const notoSerif = Noto_Serif({
   weight: ["400", "600", "700"],
 });
 
+const SITE_URL = "https://thambapanni-nanaka.netlify.app";
+const SITE_NAME = "Thambapanni Nanaka | තම්බපණ්ණි නාණක";
+
 export const metadata: Metadata = {
-  title: "තම්බපණ්ණි නාණක | Thambapanni Nanaka — Sri Lanka's Heritage in Your Hands",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "Thambapanni Nanaka | තම්බපණ්ණි නාණක — Sri Lanka's Heritage in Your Hands",
+    template: "%s | Thambapanni Nanaka",
+  },
   description:
-    "Discover, collect and own authentic ancient Ceylon coins, British colonial banknotes and rare historical currency at Thambapanni Nanaka. Bank-verified authenticity, LKR pricing, instant WhatsApp inquiry.",
+    "Sri Lanka's premier numismatic archive. Discover, collect and own authentic ancient Ceylon coins, British colonial banknotes and rare historical currency. Bank-verified authenticity, LKR pricing, island-wide delivery, instant WhatsApp inquiry.",
+  keywords: [
+    "Sri Lanka coins",
+    "Ceylon banknotes",
+    "ancient coins Sri Lanka",
+    "numismatic Sri Lanka",
+    "rare currency Ceylon",
+    "Thambapanni Nanaka",
+    "colonial banknotes",
+    "historical currency",
+    "Kahavanu coin",
+    "George VI coins Ceylon",
+    "Queen Elizabeth banknote Ceylon",
+    "old Sri Lanka money",
+    "LKR coins",
+    "collectible banknotes",
+    "antique coins Sri Lanka",
+    "ශ්‍රී ලංකා නාණක",
+    "තම්බපණ්ණි නාණක",
+    "පැරණි නාණකෝෂ",
+  ],
+  authors: [{ name: "Thambapanni Nanaka", url: SITE_URL }],
+  creator: "Thambapanni Nanaka",
+  publisher: "Thambapanni Nanaka",
+  category: "Numismatics, Collectibles",
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_LK",
+    alternateLocale: ["si_LK"],
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: "Thambapanni Nanaka — Sri Lanka's Curated Numismatic Archive",
+    description:
+      "Authentic Ceylon coins, colonial banknotes and rare historical currency. Bank-verified, LKR-priced, islandwide delivery. Sri Lanka's most trusted numismatic collection.",
+    images: [
+      {
+        url: `${SITE_URL}/images/logo.jpg`,
+        width: 1200,
+        height: 630,
+        alt: "Thambapanni Nanaka — Sri Lanka Numismatic Archive",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Thambapanni Nanaka — Sri Lanka's Heritage in Your Hands",
+    description:
+      "Authentic Ceylon coins & banknotes, bank-verified and LKR-priced. Sri Lanka's premier numismatic archive.",
+    images: [`${SITE_URL}/images/logo.jpg`],
+    creator: "@thambapanninanaka",
+  },
+  alternates: {
+    canonical: SITE_URL,
+  },
   icons: {
     icon: "/images/logo.jpg",
+    shortcut: "/images/logo.jpg",
+    apple: "/images/logo.jpg",
   },
+  manifest: "/site.webmanifest",
 };
 
 export default function RootLayout({
