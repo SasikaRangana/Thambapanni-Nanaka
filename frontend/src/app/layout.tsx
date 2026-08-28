@@ -22,7 +22,7 @@ const notoSerif = Noto_Serif({
   weight: ["400", "600", "700"],
 });
 
-const SITE_URL = "https://thambapanni-nanaka.netlify.app";
+const SITE_URL = "https://thambapanninanaka.com";
 const SITE_NAME = "Thambapanni Nanaka | තම්බපණ්ණි නාණක";
 
 export const metadata: Metadata = {

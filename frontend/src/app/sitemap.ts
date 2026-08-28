@@ -1,6 +1,6 @@
 import { MetadataRoute } from 'next'
 
-const BASE_URL = 'https://thambapanni-nanaka.netlify.app'
+const BASE_URL = 'https://thambapanninanaka.com'
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [

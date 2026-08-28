@@ -9,7 +9,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ['/admin', '/api/'],
       },
     ],
-    sitemap: 'https://thambapanni-nanaka.netlify.app/sitemap.xml',
-    host: 'https://thambapanni-nanaka.netlify.app',
+    sitemap: 'https://thambapanninanaka.com/sitemap.xml',
+    host: 'https://thambapanninanaka.com',
   }
 }
