@@ -16,6 +16,7 @@ import Footer from "../components/Footer";
 import PrefixDecoder from "../components/PrefixDecoder";
 import WishlistDrawer from "../components/WishlistDrawer";
 import GradingGuideModal from "../components/GradingGuideModal";
+import NewYearLaunchModal from "../components/NewYearLaunchModal";
 import { ScrollProgressBar, BackToTop } from "../components/ScrollFeatures";
 import { Heart } from "lucide-react";
 
@@ -306,6 +307,9 @@ export default function StorefrontPage() {
         open={showGradingGuide}
         onClose={() => setShowGradingGuide(false)}
       />
+
+      {/* New Year 2027 First-Visit Launch Greeting Modal */}
+      <NewYearLaunchModal />
     </div>
   );
 }
