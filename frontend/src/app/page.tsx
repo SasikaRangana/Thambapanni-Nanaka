@@ -20,13 +20,15 @@ import { ScrollProgressBar, BackToTop } from "../components/ScrollFeatures";
 import { Heart } from "lucide-react";
 
 import { CurrencyItem, CategoryType } from "@/lib/types";
-import { fetchCurrencies, getLocalCurrencies } from "@/lib/api";
+import { fetchCurrencies, getLocalCurrencies, LOCAL_OVERRIDE_KEY } from "@/lib/api";
 import { useWishlist } from "@/lib/WishlistContext";
 
 export default function StorefrontPage() {
   const [items, setItems] = useState<CurrencyItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<CategoryType>("all");
   const [activeSeries, setActiveSeries] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [selectedEra, setSelectedEra] = useState<string>("all");
   const [activeDetailItem, setActiveDetailItem] = useState<CurrencyItem | null>(null);
   const [loading, setLoading] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
@@ -35,40 +37,80 @@ export default function StorefrontPage() {
 
   const { count } = useWishlist();
 
-  const loadData = async (cat?: CategoryType, era?: string, search?: string, series?: string) => {
-    setLoading(true);
-    const res = await fetchCurrencies({
-      category: cat || selectedCategory,
-      era: era as any,
-      search: search,
-      series: series,
-    });
-    setItems(res.items);
-    setLoading(false);
-  };
+  const loadData = React.useCallback(
+    async (
+      cat: CategoryType,
+      era?: string,
+      search?: string,
+      series?: string,
+      fresh = false
+    ) => {
+      setLoading(true);
+      const res = await fetchCurrencies(
+        {
+          category: cat,
+          era: era && era !== "all" ? (era as any) : undefined,
+          search: search?.trim() || undefined,
+          series: series || undefined,
+        },
+        fresh ? { fresh: true } : undefined
+      );
+      setItems(res.items);
+      setLoading(false);
+    },
+    []
+  );
 
   useEffect(() => {
-    // 1. Instant local load on mount
+    // 1. Instant local load on first mount
     const cached = getLocalCurrencies();
-    setItems(cached);
+    if (cached.length > 0) {
+      setItems(cached);
+    }
 
-    // 2. Fetch/filter
-    loadData(selectedCategory, undefined, undefined, activeSeries || undefined);
+    // 2. Single fetch whenever filters change
+    loadData(
+      selectedCategory,
+      selectedEra,
+      searchQuery,
+      activeSeries || undefined,
+      false
+    );
 
     const handleCatalogUpdate = () => {
-      loadData(selectedCategory, undefined, undefined, activeSeries || undefined);
+      loadData(
+        selectedCategory,
+        selectedEra,
+        searchQuery,
+        activeSeries || undefined,
+        true
+      );
+    };
+
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === LOCAL_OVERRIDE_KEY) {
+        loadData(
+          selectedCategory,
+          selectedEra,
+          searchQuery,
+          activeSeries || undefined,
+          true
+        );
+      }
     };
 
     if (typeof window !== "undefined") {
       window.addEventListener("thambapanni_catalog_updated", handleCatalogUpdate);
+      window.addEventListener("storage", handleStorageChange);
     }
 
     return () => {
       if (typeof window !== "undefined") {
         window.removeEventListener("thambapanni_catalog_updated", handleCatalogUpdate);
+        window.removeEventListener("storage", handleStorageChange);
       }
     };
-  }, [selectedCategory, activeSeries]);
+  }, [selectedCategory, activeSeries, searchQuery, selectedEra, loadData]);
 
   // Deep-link: auto-open modal if ?item=SKU in URL
   useEffect(() => {
@@ -77,43 +119,38 @@ export default function StorefrontPage() {
     const itemParam = params.get("item");
     if (!itemParam) return;
 
-    const tryOpen = () => {
-      const allItems = getLocalCurrencies();
-      const q = itemParam.toLowerCase().trim();
-      const found = allItems.find(
-        (it) =>
-          it.itemCode.toLowerCase() === q ||
-          it.id.toLowerCase() === q ||
-          it.title.toLowerCase().includes(q)
-      );
-      if (found) {
-        setActiveDetailItem(found);
-        setTimeout(() => {
-          document.getElementById("collection")?.scrollIntoView({ behavior: "smooth" });
-        }, 300);
-      }
-    };
-
-    tryOpen();
-    const timer = setTimeout(tryOpen, 1500);
-    return () => clearTimeout(timer);
+    const allItems = items.length > 0 ? items : getLocalCurrencies();
+    const q = itemParam.toLowerCase().trim();
+    const found = allItems.find(
+      (it) =>
+        it.itemCode.toLowerCase() === q ||
+        it.id.toLowerCase() === q ||
+        it.title.toLowerCase().includes(q)
+    );
+    if (found) {
+      setActiveDetailItem(found);
+      setTimeout(() => {
+        document.getElementById("collection")?.scrollIntoView({ behavior: "smooth" });
+      }, 300);
+    }
   }, [items]);
 
   const handleHeroSearch = (query: string, category: string, era: string) => {
     setActiveSeries("");
+    setSearchQuery(query);
+    setSelectedEra(era || "all");
     setSelectedCategory(category as CategoryType);
-    loadData(category as CategoryType, era, query, undefined);
   };
 
   const handleSelectSeries = (series: string) => {
     setActiveSeries(series);
+    setSearchQuery("");
+    setSelectedEra("all");
     setSelectedCategory("all");
-    loadData("all", undefined, undefined, series);
   };
 
   const handleClearSeries = () => {
     setActiveSeries("");
-    loadData(selectedCategory, undefined, undefined, undefined);
   };
 
   // Intercept Mobile Back Button (Swipe back / Hardware back button) to close open modals

@@ -138,3 +138,59 @@ def test_currency_filter_params():
     assert params.max_price == 50000.0
     assert params.page == 2
     assert params.limit == 15
+
+
+def test_currency_create_rejects_base64_image():
+    with pytest.raises(ValueError, match="Base64"):
+        CurrencyCreate(
+            title="Test Banknote",
+            country="Sri Lanka",
+            year=1979,
+            price=1000.0,
+            itemCode="SL-TEST-B64",
+            imageUrl="data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
+            condition_grade="UNC",
+        )
+
+
+def test_currency_create_rejects_base64_in_json_array():
+    with pytest.raises(ValueError, match="Base64"):
+        CurrencyCreate(
+            title="Test Banknote",
+            country="Sri Lanka",
+            year=1979,
+            price=1000.0,
+            itemCode="SL-TEST-B64-ARR",
+            imageUrl='["https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/a.webp","data:image/jpeg;base64,/9j/4AAQ"]',
+            condition_grade="UNC",
+        )
+
+
+def test_currency_create_accepts_cloudinary_optimized_url():
+    item = CurrencyCreate(
+        title="Test Banknote",
+        country="Sri Lanka",
+        year=1979,
+        price=1000.0,
+        itemCode="SL-TEST-OK",
+        imageUrl="https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v1/thambapanni_nanaka/currencies/note.webp",
+        condition_grade="UNC",
+    )
+    assert item.image_url.startswith("https://res.cloudinary.com/")
+
+
+def test_currency_update_rejects_oversized_image_url():
+    oversized_url = "https://example.com/" + ("a" * 8200)
+    with pytest.raises(ValueError, match="maximum allowed length"):
+        CurrencyUpdate(imageUrl=oversized_url)
+
+
+def test_config_fixes_supabase_typo_and_strips_whitespace():
+    from app.core.config import Settings
+
+    s = Settings(
+        SUPABASE_URL="  https://rwatywlucdmakmmjcjfj.supabase.co  ",
+        CLOUDINARY_CLOUD_NAME="  iimn3f72 ",
+    )
+    assert s.SUPABASE_URL == "https://rwatywlucdmakmmjcfjf.supabase.co"
+    assert s.CLOUDINARY_CLOUD_NAME == "iimn3f72"

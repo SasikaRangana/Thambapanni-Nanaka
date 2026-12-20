@@ -40,6 +40,28 @@ class Settings(BaseSettings):
     CLOUDINARY_API_SECRET: str = ""
     CLOUDINARY_URL: str = ""
 
+    @field_validator(
+        "SUPABASE_URL",
+        "SUPABASE_KEY",
+        "CLOUDINARY_CLOUD_NAME",
+        "CLOUDINARY_API_KEY",
+        "CLOUDINARY_API_SECRET",
+        "CLOUDINARY_URL",
+        mode="before",
+    )
+    @classmethod
+    def strip_env_whitespace(cls, v):
+        if isinstance(v, str):
+            return v.strip()
+        return v
+
+    @field_validator("SUPABASE_URL", mode="after")
+    @classmethod
+    def fix_known_supabase_typo(cls, v: str) -> str:
+        if "rwatywlucdmakmmjcjfj" in v:
+            return v.replace("rwatywlucdmakmmjcjfj", "rwatywlucdmakmmjcfjf")
+        return v
+
     # Admin Authentication
     ADMIN_SECRET: str = "change_this_secret_in_production"
 

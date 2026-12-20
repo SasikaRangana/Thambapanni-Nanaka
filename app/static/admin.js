@@ -264,25 +264,13 @@ document.addEventListener("DOMContentLoaded", () => {
           previewBox.style.display = "block";
           uploadStatus.innerText = "✅ Image uploaded to Cloudinary successfully!";
         } else {
-          // Fallback to local DataURL preview
-          const reader = new FileReader();
-          reader.onload = (evt) => {
-            imageUrlInput.value = evt.target.result;
-            previewImg.src = evt.target.result;
-            previewBox.style.display = "block";
-            uploadStatus.innerText = "✅ Image selected (Local preview).";
-          };
-          reader.readAsDataURL(file);
+          const errData = await res.json().catch(() => ({}));
+          uploadStatus.innerText = `❌ Upload failed: ${errData.detail || errData.message || res.statusText}. Base64 fallback is disabled to protect database limits.`;
+          fileInput.value = "";
         }
       } catch (err) {
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-          imageUrlInput.value = evt.target.result;
-          previewImg.src = evt.target.result;
-          previewBox.style.display = "block";
-          uploadStatus.innerText = "✅ Image loaded.";
-        };
-        reader.readAsDataURL(file);
+        uploadStatus.innerText = "❌ Upload error: Could not reach Cloudinary upload server. Please check connection and retry.";
+        fileInput.value = "";
       }
     });
   }

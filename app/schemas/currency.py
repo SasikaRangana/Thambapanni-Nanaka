@@ -1,7 +1,36 @@
+import json
 from datetime import datetime
 from typing import Optional
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+MAX_IMAGE_FIELD_LENGTH = 8192
+
+
+def _validate_no_base64_image(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return value
+    trimmed = value.strip()
+    if len(trimmed) > MAX_IMAGE_FIELD_LENGTH:
+        raise ValueError(
+            "image_url exceeds maximum allowed length (8192 chars). Upload images to Cloudinary instead of storing inline data."
+        )
+    if trimmed.lower().startswith("data:"):
+        raise ValueError(
+            "Base64 / inline data URIs are not allowed in image_url. Upload images to Cloudinary first."
+        )
+    if trimmed.startswith("[") and trimmed.endswith("]"):
+        try:
+            parsed = json.loads(trimmed)
+            if isinstance(parsed, list):
+                for entry in parsed:
+                    if isinstance(entry, str) and entry.strip().lower().startswith("data:"):
+                        raise ValueError(
+                            "Base64 / inline data URIs are not allowed in image_url. Upload images to Cloudinary first."
+                        )
+        except json.JSONDecodeError:
+            pass
+    return trimmed
 
 
 class CurrencyBase(BaseModel):
@@ -33,6 +62,11 @@ class CurrencyBase(BaseModel):
         description="Grading condition e.g. 'UNC', 'VF', 'XF', 'Fine', 'Good'",
     )
     is_sold: bool = Field(default=False, description="Whether item has been sold")
+
+    @field_validator("image_url")
+    @classmethod
+    def reject_base64_image_url(cls, v: str) -> str:
+        return _validate_no_base64_image(v)  # type: ignore[return-value]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -68,6 +102,11 @@ class CurrencyUpdate(BaseModel):
     image_url: Optional[str] = Field(None, alias="imageUrl")
     condition_grade: Optional[str] = Field(None, max_length=50)
     is_sold: Optional[bool] = None
+
+    @field_validator("image_url")
+    @classmethod
+    def reject_base64_image_url(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_no_base64_image(v)
 
     model_config = ConfigDict(populate_by_name=True)
 

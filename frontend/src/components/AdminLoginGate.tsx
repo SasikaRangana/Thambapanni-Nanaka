@@ -23,17 +23,30 @@ function isSessionValid(): boolean {
   const raw = sessionStorage.getItem(SESSION_KEY);
   if (!raw) return false;
   try {
-    const { expires } = JSON.parse(raw);
-    return Date.now() < expires;
+    const { expires, token } = JSON.parse(raw);
+    return Date.now() < expires && typeof token === "string" && token.length === 64;
   } catch {
     return false;
   }
 }
 
-function saveSession() {
+function saveSession(token: string) {
   // Session valid for 8 hours within the same browser tab
   const expires = Date.now() + 8 * 60 * 60 * 1000;
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ expires }));
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ expires, token }));
+}
+
+export function getAdminAuthToken(): string | null {
+  if (typeof sessionStorage === "undefined") return null;
+  const raw = sessionStorage.getItem(SESSION_KEY);
+  if (!raw) return null;
+  try {
+    const { expires, token } = JSON.parse(raw);
+    if (Date.now() < expires && typeof token === "string" && token.length === 64) {
+      return token;
+    }
+  } catch {}
+  return null;
 }
 
 function clearSession() {
@@ -117,7 +130,7 @@ export default function AdminLoginGate({ children }: AdminLoginGateProps) {
     const expectedHash = envHash || defaultFallbackHash;
 
     if (inputHash === expectedHash) {
-      saveSession();
+      saveSession(inputHash);
       setAuthenticated(true);
       setAttempts(0);
       localStorage.removeItem(LOCKOUT_KEY);

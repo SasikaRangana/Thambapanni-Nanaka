@@ -25,10 +25,82 @@ import {
   X,
   Download,
 } from "lucide-react";
-import { DEFAULT_CURRENCIES } from "@/data/mockCurrencies";
 import { CurrencyItem, getItemImages } from "@/lib/types";
 import { formatLKR, fetchCurrencies, getLocalCurrencies, saveLocalCurrencies } from "@/lib/api";
-import AdminLoginGate from "@/components/AdminLoginGate";
+import AdminLoginGate, { getAdminAuthToken } from "@/components/AdminLoginGate";
+
+const MAX_IMAGES_PER_ITEM = 8;
+const MAX_IMAGE_DIMENSION = 1600;
+const IMAGE_COMPRESS_QUALITY = 0.82;
+
+async function compressImageFile(file: File): Promise<File> {
+  // Skip animated GIFs or non-image inputs
+  if (!file.type.startsWith("image/") || file.type === "image/gif") {
+    return file;
+  }
+
+  try {
+    const imgUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new window.Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Failed to decode image."));
+        el.src = imgUrl;
+      });
+
+      const origW = img.naturalWidth || img.width;
+      const origH = img.naturalHeight || img.height;
+      if (!origW || !origH) return file;
+
+      const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(origW, origH));
+      const targetW = Math.round(origW * scale);
+      const targetH = Math.round(origH * scale);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const webpBlob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/webp", IMAGE_COMPRESS_QUALITY)
+      );
+
+      const blob =
+        webpBlob && webpBlob.size > 0
+          ? webpBlob
+          : await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob((b) => resolve(b), "image/jpeg", IMAGE_COMPRESS_QUALITY)
+            );
+
+      if (!blob || blob.size === 0) return file;
+      // Keep original if compression made it larger and no resize occurred
+      if (scale === 1 && blob.size >= file.size) return file;
+
+      const ext = blob.type === "image/webp" ? "webp" : "jpg";
+      const baseName = file.name.replace(/\.[^.]+$/, "") || "currency";
+      return new File([blob], `${baseName}.${ext}`, { type: blob.type });
+    } finally {
+      URL.revokeObjectURL(imgUrl);
+    }
+  } catch {
+    return file;
+  }
+}
+
+function getAdminHeaders(includeJson = true): Record<string, string> {
+  const token = getAdminAuthToken() || "";
+  const headers: Record<string, string> = {
+    "X-Admin-Auth": token,
+  };
+  if (includeJson) {
+    headers["Content-Type"] = "application/json";
+  }
+  return headers;
+}
 
 const PRESET_TEMPLATES = [
   {
@@ -206,28 +278,39 @@ export const CEYLON_SERIES_OPTIONS = [
 
 export default function AdminPage() {
   const [items, setItems] = useState<CurrencyItem[]>([]);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [actionError, setActionError] = useState("");
+
+  const refreshItemsFromDb = React.useCallback(async () => {
+    setIsRefreshing(true);
+    setActionError("");
+    try {
+      const res = await fetchCurrencies(undefined, { fresh: true });
+      setItems(res.items || []);
+      if (res.items && res.items.length > 0) {
+        saveLocalCurrencies(res.items, false);
+      }
+    } catch {
+      const cached = getLocalCurrencies();
+      if (cached.length > 0) setItems(cached);
+      setActionError("Unable to reach server database. Showing cached records.");
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, []);
 
   // Load items: always fetch fresh from server (Supabase-backed API route)
   React.useEffect(() => {
-    // Fetch from server route (Supabase) — authoritative source
-    fetchCurrencies().then((res) => {
-      if (res.items && res.items.length > 0) {
-        setItems(res.items);
-        saveLocalCurrencies(res.items);
-      } else {
-        const cached = getLocalCurrencies();
-        if (cached.length > 0) setItems(cached);
-      }
-    }).catch(() => {
-      const cached = getLocalCurrencies();
-      if (cached.length > 0) setItems(cached);
-    });
-  }, []);
+    refreshItemsFromDb();
+  }, [refreshItemsFromDb]);
 
   const [search, setSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [uploadStatusMsg, setUploadStatusMsg] = useState("");
+  const [uploadErrorMsg, setUploadErrorMsg] = useState("");
+  const [formError, setFormError] = useState("");
   const [manualUrlInput, setManualUrlInput] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -297,76 +380,101 @@ export default function AdminPage() {
     }
   };
 
-  // Upload Multiple Images Handler (Cloudinary API integration + Local Preview Fallback)
+  // Upload Multiple Images Handler (Compressed client-side -> Signed /api/upload -> Cloudinary ONLY)
   const handleImageFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
-    setIsUploading(true);
-    setUploadStatusMsg(`⏳ Uploading ${files.length} photo(s)...`);
+    setUploadErrorMsg("");
+    setUploadStatusMsg("");
 
-    const uploadedUrls: string[] = [];
+    const currentValidCount = formData.images.filter(
+      (img) => img !== "/images/note_200_temple_tooth_1998.jpg" || formData.title.includes("200")
+    ).length;
+    const remainingSlots = MAX_IMAGES_PER_ITEM - currentValidCount;
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      let uploadedUrl = "";
-
-      // Try uploading to Cloudinary directly via public unsigned or local endpoint
-      try {
-        const cloudFormData = new FormData();
-        cloudFormData.append("file", file);
-        cloudFormData.append("upload_preset", "ml_default"); // standard preset
-        cloudFormData.append("folder", "thambapanni_nanaka/currencies");
-
-        // 1. Try direct Cloudinary upload if cloud name is known
-        const cloudRes = await fetch("https://api.cloudinary.com/v1_1/iimn3f72/image/upload", {
-          method: "POST",
-          body: cloudFormData,
-        });
-
-        if (cloudRes.ok) {
-          const cloudData = await cloudRes.json();
-          if (cloudData?.secure_url) {
-            uploadedUrl = cloudData.secure_url;
-          }
-        }
-      } catch {}
-
-      // 2. Fallback to base64 DataURL (always works universally across all devices)
-      if (!uploadedUrl) {
-        uploadedUrl = await readFileAsDataURL(file);
-      }
-
-      uploadedUrls.push(uploadedUrl);
+    if (remainingSlots <= 0) {
+      setUploadErrorMsg(`Maximum of ${MAX_IMAGES_PER_ITEM} images per item reached.`);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
     }
 
+    const selectedFiles = Array.from(files).slice(0, remainingSlots);
+    const skippedCount = files.length - selectedFiles.length;
 
-    setFormData((prev) => {
-      const existing = prev.images.filter((img) => img !== "/images/note_200_temple_tooth_1998.jpg" || prev.title.includes("200"));
-      const combined = [...existing, ...uploadedUrls].slice(0, 8);
-      return {
-        ...prev,
-        images: combined,
-        imageUrl: combined[0] || prev.imageUrl,
-      };
-    });
+    setIsUploading(true);
+    setUploadStatusMsg(`⏳ Compressing & uploading ${selectedFiles.length} photo(s) to Cloudinary...`);
 
-    setIsUploading(false);
-    setUploadStatusMsg(`✅ ${uploadedUrls.length} photo(s) added successfully!`);
-    setTimeout(() => setUploadStatusMsg(""), 4000);
-  };
+    const uploadedUrls: string[] = [];
+    const errors: string[] = [];
 
-  const readFileAsDataURL = (file: File): Promise<string> => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = (e) => resolve(e.target?.result as string);
-      reader.readAsDataURL(file);
-    });
+    try {
+      for (let i = 0; i < selectedFiles.length; i++) {
+        const rawFile = selectedFiles[i];
+        try {
+          const compressedFile = await compressImageFile(rawFile);
+          const uploadBody = new FormData();
+          uploadBody.append("file", compressedFile);
+
+          const res = await fetch("/api/upload", {
+            method: "POST",
+            headers: getAdminHeaders(false),
+            body: uploadBody,
+          });
+
+          const data = await res.json().catch(() => ({}));
+
+          if (!res.ok || !data?.success || !data?.url) {
+            const msg = data?.error || `Upload failed for "${rawFile.name}" (HTTP ${res.status}).`;
+            errors.push(msg);
+          } else {
+            uploadedUrls.push(String(data.url));
+          }
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : "Network error during upload.";
+          errors.push(`${rawFile.name}: ${msg}`);
+        }
+      }
+
+      if (uploadedUrls.length > 0) {
+        setFormData((prev) => {
+          const existing = prev.images.filter(
+            (img) => img !== "/images/note_200_temple_tooth_1998.jpg" || prev.title.includes("200")
+          );
+          const combined = [...existing, ...uploadedUrls].slice(0, MAX_IMAGES_PER_ITEM);
+          return {
+            ...prev,
+            images: combined,
+            imageUrl: combined[0] || prev.imageUrl,
+          };
+        });
+        const extra = skippedCount > 0 ? ` (${skippedCount} skipped — max ${MAX_IMAGES_PER_ITEM} photos)` : "";
+        setUploadStatusMsg(`✅ ${uploadedUrls.length} photo(s) uploaded to Cloudinary!${extra}`);
+        setTimeout(() => setUploadStatusMsg(""), 5000);
+      } else {
+        setUploadStatusMsg("");
+      }
+
+      if (errors.length > 0) {
+        setUploadErrorMsg(errors.join(" | "));
+      }
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
   };
 
   const handleAddManualUrl = () => {
-    if (!manualUrlInput.trim()) return;
+    const trimmed = manualUrlInput.trim();
+    if (!trimmed) return;
+    if (trimmed.toLowerCase().startsWith("data:")) {
+      setUploadErrorMsg("Base64 data URLs cannot be saved. Please upload the image file or paste an https:// URL.");
+      return;
+    }
+    setUploadErrorMsg("");
     setFormData((prev) => {
-      const updated = [...prev.images, manualUrlInput.trim()];
+      const updated = [...prev.images, trimmed].slice(0, MAX_IMAGES_PER_ITEM);
       return {
         ...prev,
         images: updated,
@@ -414,110 +522,137 @@ export default function AdminPage() {
     const item = items.find((it) => it.id === id);
     if (!item) return;
     const newStatus = !item.is_sold;
+    const previousItems = items;
 
-    // Optimistic update: update UI immediately
+    setActionError("");
     const updatedItems = items.map((it) => (it.id === id ? { ...it, is_sold: newStatus } : it));
     setItems(updatedItems);
-    saveLocalCurrencies(updatedItems);
 
     try {
-      // Server route (Supabase-backed) handles the update
-      await fetch("/api/currencies", {
+      const res = await fetch("/api/currencies", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: getAdminHeaders(true),
         body: JSON.stringify({ id, is_sold: newStatus }),
       });
-    } catch (err) {
-      console.warn("Toggle sync error:", err);
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setItems(previousItems);
+        setActionError(data?.error || `Failed to update status (HTTP ${res.status}).`);
+        return;
+      }
+
+      saveLocalCurrencies(updatedItems, true);
+    } catch (err: unknown) {
+      setItems(previousItems);
+      const msg = err instanceof Error ? err.message : "Network error while updating status.";
+      setActionError(msg);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to remove this item from the vault catalog?")) {
-      const updatedItems = items.filter((it) => it.id !== id);
-      setItems(updatedItems);
-      saveLocalCurrencies(updatedItems);
+    if (!confirm("Are you sure you want to remove this item from the vault catalog?")) {
+      return;
+    }
 
-      try {
-        // Server route handles Supabase delete
-        await fetch(`/api/currencies?id=${encodeURIComponent(id)}`, {
-          method: "DELETE",
-        });
-      } catch (err) {
-        console.warn("Delete sync error:", err);
+    const previousItems = items;
+    setActionError("");
+    const updatedItems = items.filter((it) => it.id !== id);
+    setItems(updatedItems);
+
+    try {
+      const res = await fetch(`/api/currencies?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: getAdminHeaders(false),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setItems(previousItems);
+        setActionError(data?.error || `Failed to delete item (HTTP ${res.status}).`);
+        return;
       }
+
+      saveLocalCurrencies(updatedItems, true);
+    } catch (err: unknown) {
+      setItems(previousItems);
+      const msg = err instanceof Error ? err.message : "Network error while deleting item.";
+      setActionError(msg);
     }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const finalSku = formData.itemCode.trim() || autoGenerateSku(formData.category, formData.country, formData.year, formData.title);
-    const finalImages = formData.images.length > 0 ? formData.images : [formData.imageUrl || "/images/note_200_temple_tooth_1998.jpg"];
+    if (isUploading || isSaving) return;
 
-    // Optimistic local item (temp id)
-    const tempItem: CurrencyItem = {
-      id: "temp-" + Date.now(),
-      title: formData.title,
-      itemCode: finalSku,
-      country: formData.country,
-      year: Number(formData.year),
-      price: Number(formData.price),
-      category: formData.category,
-      series: formData.series?.trim() || undefined,
-      condition_grade: formData.condition_grade,
-      imageUrl: finalImages[0],
-      images: finalImages,
-      description: formData.description,
-      is_sold: false,
-      created_at: new Date().toISOString(),
-    };
+    setFormError("");
+    const finalSku =
+      formData.itemCode.trim() ||
+      autoGenerateSku(formData.category, formData.country, formData.year, formData.title);
+    const finalImages =
+      formData.images.length > 0
+        ? formData.images
+        : [formData.imageUrl || "/images/note_200_temple_tooth_1998.jpg"];
 
-    const updated = [tempItem, ...items];
-    setItems(updated);
-    saveLocalCurrencies(updated);
-    setShowAddModal(false);
-    resetFormData();
+    if (finalImages.some((img) => img.trim().toLowerCase().startsWith("data:"))) {
+      setFormError(
+        "Base64 / inline images cannot be saved to Supabase. Please remove them and upload through the Cloudinary uploader above."
+      );
+      return;
+    }
 
+    setIsSaving(true);
     try {
-      // Server route handles Supabase insert & returns saved item with real ID
       const res = await fetch("/api/currencies", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAdminHeaders(true),
         body: JSON.stringify({
-          title: tempItem.title,
-          itemCode: tempItem.itemCode,
-          country: tempItem.country,
-          year: tempItem.year,
-          price: tempItem.price,
-          category: tempItem.category,
-          series: tempItem.series,
-          condition_grade: tempItem.condition_grade,
+          title: formData.title,
+          itemCode: finalSku,
+          country: formData.country,
+          year: Number(formData.year),
+          price: Number(formData.price),
+          category: formData.category,
+          series: formData.series?.trim() || undefined,
+          condition_grade: formData.condition_grade,
           imageUrl: finalImages[0],
           images: finalImages,
-          description: tempItem.description,
+          description: formData.description,
           is_sold: false,
         }),
       });
 
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.item) {
-          // Replace temp item with server-assigned real item
-          const realItem: CurrencyItem = {
-            ...json.item,
-            images: finalImages,
-            imageUrl: finalImages[0],
-          };
-          setItems((cur) => [realItem, ...cur.filter((i) => i.id !== tempItem.id)]);
-          saveLocalCurrencies([realItem, ...items]);
-        }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success || !json?.item) {
+        setFormError(json?.error || `Failed to save item to database (HTTP ${res.status}).`);
+        return;
       }
-    } catch (err) {
-      console.warn("Create sync error:", err);
+
+      const realItem: CurrencyItem = {
+        ...json.item,
+        images: json.item.images && json.item.images.length > 0 ? json.item.images : finalImages,
+        imageUrl: json.item.imageUrl || finalImages[0],
+      };
+
+      setItems((prev) => {
+        const next = [realItem, ...prev];
+        saveLocalCurrencies(next, true);
+        return next;
+      });
+      setShowAddModal(false);
+      resetFormData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Network error while saving item.";
+      setFormError(msg);
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const resetFormData = () => {
+    setFormError("");
+    setUploadErrorMsg("");
+    setUploadStatusMsg("");
     setFormData({
       title: "",
       itemCode: "",
@@ -602,31 +737,19 @@ export default function AdminPage() {
               <span>Export CSV</span>
             </button>
             <button
-              onClick={() => {
-                if (confirm("Are you sure you want to clear all catalog items? This will remove all items from the view.")) {
-                  setItems([]);
-                  saveLocalCurrencies([]);
-                }
-              }}
-              className="px-3.5 py-2.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-600/40 text-rose-300 font-semibold text-xs transition-colors"
-              title="Clear all catalog items"
+              onClick={refreshItemsFromDb}
+              disabled={isRefreshing}
+              className="px-3.5 py-2.5 rounded-xl bg-[#1e1710] hover:bg-[#2a2016] border border-[#d4af37]/30 text-[#f3e5ab] font-semibold text-xs transition-colors flex items-center gap-1.5 disabled:opacity-60"
+              title="Refresh catalog from Supabase database"
             >
-              Clear Catalog
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+              <span>{isRefreshing ? "Refreshing..." : "Refresh from DB"}</span>
             </button>
             <button
               onClick={() => {
-                if (confirm("Reset to default 10 authentic catalog items?")) {
-                  setItems(DEFAULT_CURRENCIES);
-                  saveLocalCurrencies(DEFAULT_CURRENCIES);
-                }
-              }}
-              className="px-3.5 py-2.5 rounded-xl bg-[#1e1710] hover:bg-[#2a2016] border border-[#d4af37]/30 text-[#f3e5ab] font-semibold text-xs transition-colors"
-              title="Reset default template items"
-            >
-              Reset Defaults
-            </button>
-            <button
-              onClick={() => {
+                setFormError("");
+                setUploadErrorMsg("");
+                setUploadStatusMsg("");
                 const initSku = autoGenerateSku("banknote", "Sri Lanka", 1980, "");
                 setFormData({
                   title: "",
@@ -650,6 +773,23 @@ export default function AdminPage() {
             </button>
           </div>
         </div>
+
+        {/* Server Action Error Banner */}
+        {actionError && (
+          <div className="p-3.5 rounded-2xl bg-rose-950/50 border border-rose-500/40 text-rose-200 text-xs font-mono flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{actionError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionError("")}
+              className="p-1 rounded hover:bg-rose-900/60 text-rose-300"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Inventory Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
@@ -868,6 +1008,14 @@ export default function AdminPage() {
                     <div className="p-2.5 rounded-xl bg-[#261d12] border border-[#d4af37]/30 text-xs text-[#f3e5ab] flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-[#d4af37]" />
                       <span>{uploadStatusMsg}</span>
+                    </div>
+                  )}
+
+                  {/* Upload Error Banner */}
+                  {uploadErrorMsg && (
+                    <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200 flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <span>{uploadErrorMsg}</span>
                     </div>
                   )}
 
@@ -1119,19 +1267,36 @@ export default function AdminPage() {
                   />
                 </div>
 
+                {/* Form Save Error Banner */}
+                {formError && (
+                  <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{formError}</span>
+                  </div>
+                )}
+
                 <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
                   <button
                     type="button"
+                    disabled={isSaving}
                     onClick={() => setShowAddModal(false)}
-                    className="px-4 py-2.5 rounded-xl bg-[#1e1710] text-[#a69d8d] hover:text-white"
+                    className="px-4 py-2.5 rounded-xl bg-[#1e1710] text-[#a69d8d] hover:text-white disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-2.5 rounded-xl bg-[#d4af37] text-[#0c0a08] font-bold hover:bg-[#e5c158] transition-colors"
+                    disabled={isUploading || isSaving}
+                    className="px-6 py-2.5 rounded-xl bg-[#d4af37] text-[#0c0a08] font-bold hover:bg-[#e5c158] transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                   >
-                    Save &amp; Publish to Catalog
+                    {isSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>
+                      {isUploading
+                        ? "Uploading Photos..."
+                        : isSaving
+                          ? "Saving to Vault..."
+                          : "Save & Publish to Catalog"}
+                    </span>
                   </button>
                 </div>
               </form>

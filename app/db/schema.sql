@@ -49,18 +49,24 @@ EXECUTE FUNCTION update_modified_column();
 -- 5. Row Level Security (RLS) Configuration
 ALTER TABLE public.currencies ENABLE ROW LEVEL SECURITY;
 
--- Allow public read access to active and sold items for gallery viewing
+-- Drop old permissive policies if present
+DROP POLICY IF EXISTS "Public Read Access" ON public.currencies;
+DROP POLICY IF EXISTS "Service Role Full Access" ON public.currencies;
+
+-- Allow public read-only access to active and sold items for gallery viewing
 CREATE POLICY "Public Read Access"
 ON public.currencies
 FOR SELECT
+TO anon, authenticated
 USING (true);
 
--- Allow service role / backend API full CRUD operations
+-- Allow ONLY service_role (server-side API) full CRUD operations
 CREATE POLICY "Service Role Full Access"
 ON public.currencies
 FOR ALL
-USING (auth.role() = 'service_role' OR auth.role() = 'anon')
-WITH CHECK (auth.role() = 'service_role' OR auth.role() = 'anon');
+TO service_role
+USING (true)
+WITH CHECK (true);
 
 -- 6. Enable Supabase Realtime for the currencies table
 -- This enables Next.js frontend to receive instant live events on inventory changes (new items, sold toggles)

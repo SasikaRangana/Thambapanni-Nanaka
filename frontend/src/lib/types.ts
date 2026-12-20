@@ -43,14 +43,26 @@ export function getItemImages(item: CurrencyItem | null | undefined): string[] {
   }
   if (typeof item.imageUrl === "string") {
     const trimmed = item.imageUrl.trim();
+    if (!trimmed) return ["/images/note_200_temple_tooth_1998.jpg"];
     if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
       try {
         const parsed = JSON.parse(trimmed);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.filter((u): u is string => typeof u === "string" && Boolean(u.trim()));
+        }
+      } catch {}
     }
-    if (trimmed.includes(",")) {
-      const split = trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    // Never split inline data URLs on commas
+    if (trimmed.toLowerCase().startsWith("data:")) {
+      return [trimmed];
+    }
+    // Only split comma-separated URLs when the next token looks like a URL or absolute path.
+    // This avoids corrupting Cloudinary transformation URLs containing commas like f_auto,q_auto.
+    if (/,(?=\s*(?:https?:\/\/|\/))/.test(trimmed)) {
+      const split = trimmed
+        .split(/,(?=\s*(?:https?:\/\/|\/))/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       if (split.length > 0) return split;
     }
     return [trimmed];
