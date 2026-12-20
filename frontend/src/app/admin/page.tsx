@@ -257,7 +257,7 @@ const CONDITION_GRADES = [
   "Crisp UNC Set",
 ];
 
-export const CEYLON_SERIES_OPTIONS = [
+const CEYLON_SERIES_OPTIONS = [
   "Government of Ceylon (Pre-Central Bank)",
   "Emergency WWII Fractional Uniface (1942)",
   "George VI Pictorial Series",
