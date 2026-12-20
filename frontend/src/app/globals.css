@@ -15,6 +15,9 @@
     --text-muted: #b8af9e;
     --text-gold: #e5c158;
     --paper-bg: #fcfaf5;
+    --font-cinzel: "Cinzel", Georgia, serif;
+    --font-outfit: "Outfit", system-ui, sans-serif;
+    --font-noto-serif: "Noto Serif", Georgia, serif;
   }
 }
 
